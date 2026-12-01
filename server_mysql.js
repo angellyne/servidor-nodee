@@ -7,6 +7,7 @@ const port = 3000;
 
 app.use(cors());
 app.use(express.json());
+app.use(express.static(__dirname));
 
 // Conexão com o MySQL (XAMPP)
 const connection = mysql.createConnection({
@@ -58,7 +59,6 @@ connection.connect((err) => {
       id_escola INT,
       FOREIGN KEY (id_escola) REFERENCES escolas(id_escola)
     )`,
-    // Tabelas do diagrama que o Dashboard procura (mesmo vazias)
     `CREATE TABLE IF NOT EXISTS matriculas(
       id_matricula INT AUTO_INCREMENT PRIMARY KEY,
       numero_matricula VARCHAR(50) NOT NULL,
@@ -68,6 +68,15 @@ connection.connect((err) => {
       id_historico INT AUTO_INCREMENT PRIMARY KEY,
       data_presenca DATE,
       status_presenca VARCHAR(20)
+    )`,
+    `CREATE TABLE IF NOT EXISTS turma_disciplina_professor(
+      id_turma INT NOT NULL,
+      id_disciplina INT NOT NULL,
+      id_professor INT NOT NULL,
+      PRIMARY KEY (id_turma, id_disciplina, id_professor),
+      FOREIGN KEY (id_turma) REFERENCES turmas(id_turma),
+      FOREIGN KEY (id_disciplina) REFERENCES disciplinas(id_disciplina),
+      FOREIGN KEY (id_professor) REFERENCES professores(id_professor)
     )`
   ];
 
@@ -75,7 +84,7 @@ connection.connect((err) => {
 });
 
 // ==========================================
-// ROTAS DA API (GET, POST, DELETE)
+// ROTAS DA API
 // ==========================================
 
 // --- ESCOLAS ---
@@ -102,7 +111,6 @@ app.delete('/escolas/:id', (req, res) => {
 
 // --- PROFESSORES ---
 app.get('/professores', (req, res) => {
-  // Faz um JOIN para trazer o nome da escola no frontend
   const sql = `SELECT p.*, e.nome AS escola FROM professores p LEFT JOIN escolas e ON p.id_escola = e.id_escola`;
   connection.query(sql, (err, results) => {
     if (err) return res.status(500).json({ erro: 'Erro ao buscar professores' });
@@ -190,9 +198,37 @@ app.delete('/alunos/:id', (req, res) => {
   });
 });
 
-// --- DASHBOARD (Rotas vazias para não quebrar a tela inicial) ---
+// --- DASHBOARD (Rotas vazias) ---
 app.get('/matriculas', (req, res) => res.json([]));
 app.get('/frequencia', (req, res) => res.json([]));
+
+// --- MATRIZ CURRICULAR (GET e POST) ---
+app.get('/matriz', (req, res) => {
+  const sql = `
+    SELECT m.id_turma, m.id_disciplina, m.id_professor,
+           t.serie AS turma, d.nome AS disciplina, p.nome AS professor
+    FROM turma_disciplina_professor m
+    JOIN turmas t ON m.id_turma = t.id_turma
+    JOIN disciplinas d ON m.id_disciplina = d.id_disciplina
+    JOIN professores p ON m.id_professor = p.id_professor
+  `;
+  connection.query(sql, (err, results) => {
+    if (err) return res.status(500).json({ erro: 'Erro ao buscar matriz' });
+    res.json(results);
+  });
+});
+
+app.post('/matriz', (req, res) => { // <--- AQUI ESTAVA O ERRO NO SEU ARQUIVO
+  const { id_turma, id_disciplina, id_professor } = req.body;
+  connection.query('INSERT INTO turma_disciplina_professor (id_turma, id_disciplina, id_professor) VALUES (?, ?, ?)',
+    [id_turma, id_disciplina, id_professor], (err, results) => {
+      if (err) {
+        console.error("Erro ao inserir na matriz:", err);
+        return res.status(500).json({ erro: 'Erro ao vincular na matriz' });
+      }
+      res.json(results);
+    });
+});
 
 // Inicia o Servidor
 app.listen(port, () => {
